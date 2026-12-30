@@ -1,17 +1,36 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, {createContext, useContext, useEffect, useState} from 'react';
+import axios from 'axios';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Button,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useAuth } from './AuthContext';
+import {
+  deviceRequest,
+  lastManualIntake,
+  requestDashboard,
+  type Change,
+  type IntakeRow,
+  type Command,
+  type Dashboard,
+  type HydrationProfile,
+  type Settings,
+} from '../api/hydrasense';
+import { getCoords } from '../api/location';
 
-export type ActivityLevel = 'low' | 'moderate' | 'high';
-
-export interface HydrationProfile {
-  name: string;
-  age: number;
-  heightCm: number;
-  weightKg: number;
-  activityLevel: ActivityLevel;
-}
-
-const STORAGE_KEY = '@hydrasense_profile';
+export type { ActivityLevel, HydrationProfile } from '../api/hydrasense';
 
 export function estimateDailyTargetMl(profile: HydrationProfile): number {
   const activityAdjustment = {
@@ -23,92 +42,219 @@ export function estimateDailyTargetMl(profile: HydrationProfile): number {
   return Math.min(4000, Math.max(1500, Math.round(estimate / 100) * 100));
 }
 
-interface HydrationContextValue {
-  intakeMl: number;
-  targetMl: number;
-  profile: HydrationProfile | null;
-  profileLoaded: boolean;
-  addIntake: (amountMl: number) => void;
-  setTargetMl: (amountMl: number) => void;
-  saveProfile: (profile: HydrationProfile) => number;
+interface HydrationContextValue extends Dashboard {
+  busy: boolean;
+  refreshing: boolean;
+  stale: boolean;
+  refresh: () => void;
+  addIntake: (amountMl: number) => Promise<boolean>;
+  undoIntake: () => Promise<boolean>;
+  updateSettings: (settings: Partial<Settings>) => Promise<boolean>;
+  command: (action: Command) => Promise<boolean>;
 }
 
 const HydrationContext = createContext<HydrationContextValue | null>(null);
 
-export function HydrationProvider({children}: {children: React.ReactNode}) {
-  const [intakeMl, setIntakeMl] = useState(1250);
-  const [targetMl, setTargetMl] = useState(2500);
-  const [profile, setProfile] = useState<HydrationProfile | null>(null);
-  const [profileLoaded, setProfileLoaded] = useState(false);
+export function HydrationProvider({ children }: { children: React.ReactNode }) {
+  const { token, user } = useAuth();
+  if (!token || !user) return <>{children}</>;
+  return (
+    <SessionData key={user.id} token={token}>
+      {children}
+    </SessionData>
+  );
+}
+
+function SessionData({
+  children,
+  token,
+}: {
+  children: React.ReactNode;
+  token: string;
+}) {
+  const { logout, renew } = useAuth();
+  const [snapshot, setSnapshot] = useState<Dashboard | null>(null);
+  const [stale, setStale] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const reading = useRef<AbortController | null>(null);
+  const writing = useRef<AbortController | null>(null);
+  const located = useRef(false);
+  const latest = useRef(token);
+  latest.current = token;
+
+  // Reads run quietly in the background. A write cancels a pending read and
+  // locks the controls; a write is never cancelled by a read.
+  const sync = useCallback(
+    async (change?: Change) => {
+      if (writing.current || (!change && reading.current)) return false;
+      const controller = new AbortController();
+      if (change) {
+        reading.current?.abort();
+        reading.current = null;
+        writing.current = controller;
+        setBusy(true);
+      } else {
+        reading.current = controller;
+      }
+      try {
+        const coords = change ? null : await getCoords();
+        const send = (access: string) =>
+          requestDashboard(access, controller.signal, change, coords);
+        let result: Dashboard;
+        try {
+          result = await send(latest.current);
+        } catch (error) {
+          if (!axios.isAxiosError(error) || error.response?.status !== 401)
+            throw error;
+          const next = await renew();
+          if (!next) {
+            Alert.alert('Session expired', 'Sign in again to continue.');
+            return false;
+          }
+          result = await send(next);
+        }
+        if (controller.signal.aborted) return false;
+        // Write responses only know the saved city; keep the located weather.
+        setSnapshot(previous =>
+          change && located.current && previous
+            ? {
+                ...result,
+                weather: previous.weather,
+                prediction: previous.prediction,
+              }
+            : result,
+        );
+        if (!change) located.current = coords !== null;
+        setStale(false);
+        return true;
+      } catch (error) {
+        if (controller.signal.aborted) return false;
+        const response = axios.isAxiosError(error) ? error.response : undefined;
+        // The server answered and refused: it is reachable, so not stale.
+        if (change && response && response.status < 500) {
+          Alert.alert(
+            'Not done',
+            response.status === 422
+              ? 'Check your details and try again.'
+              : (response.data as { message?: string })?.message ??
+                  'The server refused this request.',
+          );
+        } else {
+          setStale(true);
+          if (change)
+            Alert.alert('Update not confirmed', 'Refresh before trying again.');
+        }
+        return false;
+      } finally {
+        if (reading.current === controller) reading.current = null;
+        if (writing.current === controller) {
+          writing.current = null;
+          setBusy(false);
+        }
+      }
+    },
+    [renew],
+  );
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    reading.current?.abort();
+    reading.current = null;
+    await sync();
+    setRefreshing(false);
+  }, [sync]);
 
   useEffect(() => {
-    let isCurrent = true;
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then(raw => {
-        if (!isCurrent || !raw) {
-          return;
-        }
-
-        const saved = JSON.parse(raw) as {
-          profile?: HydrationProfile;
-          targetMl?: number;
-        };
-        const savedProfile = saved.profile;
-        const validActivity = savedProfile?.activityLevel === 'low' ||
-          savedProfile?.activityLevel === 'moderate' ||
-          savedProfile?.activityLevel === 'high';
-        if (
-          savedProfile &&
-          typeof savedProfile.name === 'string' &&
-          Number.isFinite(savedProfile.age) &&
-          Number.isFinite(savedProfile.heightCm) &&
-          Number.isFinite(savedProfile.weightKg) &&
-          validActivity
-        ) {
-          setProfile(savedProfile);
-        }
-        if (Number.isFinite(saved.targetMl) && saved.targetMl) {
-          setTargetMl(saved.targetMl);
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (isCurrent) {
-          setProfileLoaded(true);
-        }
-      });
-
+    sync();
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') sync();
+    }, 60000);
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active') sync();
+    });
     return () => {
-      isCurrent = false;
+      clearInterval(timer);
+      listener.remove();
+      reading.current?.abort();
+      reading.current = null;
     };
-  }, []);
+  }, [sync]);
 
-  useEffect(() => {
-    if (!profileLoaded) {
-      return;
-    }
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({profile, targetMl})).catch(() => undefined);
-  }, [profile, profileLoaded, targetMl]);
-
-  const saveProfile = (nextProfile: HydrationProfile) => {
-    const suggestedTarget = estimateDailyTargetMl(nextProfile);
-    setProfile(nextProfile);
-    setTargetMl(suggestedTarget);
-    return suggestedTarget;
-  };
+  if (!snapshot) {
+    return (
+      <View style={styles.center}>
+        {stale ? (
+          <>
+            <Text>Could not load your dashboard.</Text>
+            <Button title="Retry" disabled={refreshing} onPress={refresh} />
+            <Button title="Sign out" onPress={logout} />
+          </>
+        ) : (
+          <ActivityIndicator accessibilityLabel="Loading hydration data" />
+        )}
+      </View>
+    );
+  }
 
   const value: HydrationContextValue = {
-    intakeMl,
-    targetMl,
-    profile,
-    profileLoaded,
-    addIntake: amountMl => setIntakeMl(current => Math.min(current + amountMl, 5000)),
-    setTargetMl,
-    saveProfile,
+    ...snapshot,
+    busy,
+    refreshing,
+    stale,
+    refresh,
+    addIntake: amountMl =>
+      sync({ method: 'post', url: '/hydration/intake', data: { amountMl } }),
+    undoIntake: async () => {
+      const path = {
+        method: 'get' as const,
+        url: '/hydration/intake?limit=100',
+      };
+      try {
+        let rows: IntakeRow[];
+        try {
+          rows = await deviceRequest<IntakeRow[]>(latest.current, path);
+        } catch (error) {
+          if (!axios.isAxiosError(error) || error.response?.status !== 401)
+            throw error;
+          const next = await renew();
+          if (!next) return false;
+          rows = await deviceRequest<IntakeRow[]>(next, path);
+        }
+        const last = lastManualIntake(rows);
+        if (!last) {
+          Alert.alert('Nothing to undo', 'No drink was added by hand today.');
+          return false;
+        }
+        return sync({
+          method: 'patch',
+          url: `/hydration/intake/${last.id}`,
+          data: { correctedAmountMl: 0 },
+        });
+      } catch {
+        Alert.alert('Not done', 'Could not undo. Try again.');
+        return false;
+      }
+    },
+    updateSettings: async data => {
+      const saved = await sync({ method: 'patch', url: '/settings', data });
+      // The forecast depends on these details; read again with the location.
+      if (saved) sync();
+      return saved;
+    },
+    command: action =>
+      sync({ method: 'post', url: '/bottle/commands', data: { action } }),
   };
-
-  return <HydrationContext.Provider value={value}>{children}</HydrationContext.Provider>;
+  return (
+    <HydrationContext.Provider value={value}>
+      {children}
+    </HydrationContext.Provider>
+  );
 }
+
+const styles = StyleSheet.create({
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12 },
+});
 
 export function useHydration() {
   const context = useContext(HydrationContext);

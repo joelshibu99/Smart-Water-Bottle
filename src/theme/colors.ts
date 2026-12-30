@@ -1,26 +1,26 @@
-/** HydraSense visual tokens: cool daylight surfaces, deep ink, and clear water blue. */
+/** HydraSense tokens: deep-water header, light body, one blue-to-aqua accent. */
 export const colors = {
-  primary: '#3c83cf',
-  primaryDark: '#286ba9',
-  primaryLight: '#82b9e8',
-  secondary: '#398d76',
-  secondaryDark: '#285e50',
+  primary: '#1d6fe0',
+  primarySoft: '#e8f1fd',
+  aqua: '#27c4d9',
+  navy: '#07244a',
   white: '#ffffff',
-  background: '#f5f8fc',
+  onNavy: '#a9c6ea',
+  background: '#eef3f9',
   surface: '#ffffff',
-  border: '#e6edf4',
-  textPrimary: '#182a3a',
-  textSecondary: '#748397',
-  textMuted: '#9aa6b5',
-  success: '#36a884',
-  warning: '#dc9b4b',
-  error: '#bf5b55',
-  info: '#3c83cf',
-  fullDay: '#36a884',
-  halfDay: '#dc9b4b',
-  absent: '#bf5b55',
-  gradeA: '#36a884',
-  gradeB: '#3c83cf',
-  gradeC: '#dc9b4b',
-  gradeD: '#bf5b55',
+  border: '#e2e9f2',
+  textPrimary: '#0d1b2e',
+  textSecondary: '#566479',
+  textMuted: '#8a96a8',
+  success: '#1f9d73',
+  warning: '#b7741a',
+  error: '#c23f37',
 } as const;
+
+export const gradients = {
+  hero: 'linear-gradient(160deg, #07244a 0%, #0e4a94 60%, #1d6fe0 100%)',
+  accent: 'linear-gradient(120deg, #1d6fe0 0%, #1fa8dd 100%)',
+  water: 'linear-gradient(180deg, #5ee0ee 0%, #1d8fe0 100%)',
+} as const;
+
+export const shadow = '0px 8px 24px rgba(13, 45, 92, 0.09)';

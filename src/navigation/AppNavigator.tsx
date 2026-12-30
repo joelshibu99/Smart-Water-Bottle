@@ -1,149 +1,105 @@
 import React from 'react';
-import { ActivityIndicator, StyleSheet, Text, View, Platform } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { PlatformPressable } from '@react-navigation/elements';
 import { useAuth } from '../context/AuthContext';
 import { LoginScreen } from '../screens/LoginScreen';
 import { DashboardScreen } from '../screens/DashboardScreen';
-import { ProfileScreen } from '../screens/ProfileScreen';
-import { MarksScreen } from '../screens/MarksScreen';
 import { InsightsScreen } from '../screens/InsightsScreen';
 import { BottleScreen } from '../screens/BottleScreen';
 import { UserProfileScreen } from '../screens/UserProfileScreen';
-import  AcademicScreen  from '../screens/AcademicScreen'
-import  ContentScreen  from '../screens/ContentScreen';
-import { EditProfileScreen } from '../screens/EditProfileScreen';
 import { MoreScreen } from '../screens/MoreScreen';
-import { ChangePasswordScreen } from '../screens/ChangePasswordScreen';
-import { ContactScreen } from '../screens/ContactScreen' ;
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../theme/colors';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
-/** Premium Tab Item Component */
-function TabIcon({
-  name,
-  focused,
-  label,
-}: {
-  name: string;
-  focused: boolean;
-  label: string;
-}) {
-  return (
-    <View style={styles.tabItemContainer}>
-      {focused && <View style={styles.activeIndicator} />}
+const TABS = [
+  {
+    name: 'Dashboard',
+    label: 'Today',
+    icon: 'home',
+    component: DashboardScreen,
+  },
+  {
+    name: 'Insights',
+    label: 'Insights',
+    icon: 'stats-chart',
+    component: InsightsScreen,
+  },
+  { name: 'Bottle', label: 'Bottle', icon: 'water', component: BottleScreen },
+  { name: 'You', label: 'Settings', icon: 'settings', component: MoreScreen },
+];
 
-      <Ionicons
-        name={focused ? name : `${name}-outline`}
-        size={22}
-        color={focused ? colors.primary : '#94A3B8'}
-        style={{ marginBottom: 4 }}
-      />
-
-      <Text
-        numberOfLines={1}
-        style={[
-          styles.tabLabelText,
-          { color: focused ? colors.primary : '#94A3B8' },
-        ]}>
-        {label}
-      </Text>
-    </View>
-  );
+// The default Android ripple spills outside the floating pill.
+function TabButton(props: React.ComponentProps<typeof PlatformPressable>) {
+  return <PlatformPressable {...props} pressColor="transparent" />;
 }
 
 function MainTabs() {
+  const { bottom } = useSafeAreaInsets();
   return (
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
-        tabBarShowLabel: false,
-        tabBarStyle: styles.tabBar,
-        headerStyle: styles.header,
-        headerTitleStyle: styles.headerTitle,
-        headerShadowVisible: false,
-        headerTitleAlign: 'center',
-      }}>
-      <Tab.Screen
-        name="Dashboard"
-        component={DashboardScreen}
-        options={{
-          tabBarIcon: ({ focused }) => (
-  <TabIcon name="home" label="Today" focused={focused} />
-),
-        }}
-      />
-      <Tab.Screen
-        name="Insights"
-        component={InsightsScreen}
-        options={{
-          title: 'Insights',
-        tabBarIcon: ({ focused }) => (
-          <TabIcon name="analytics" label="Insights" focused={focused} />
-        ),        
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.textMuted,
+        tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
+        tabBarHideOnKeyboard: true,
+        tabBarButton: TabButton,
+        // Floating pill; screens pad their content to scroll clear of it.
+        tabBarStyle: {
+          position: 'absolute',
+          marginHorizontal: 16,
+          bottom: bottom + 12,
+          height: 68,
+          paddingTop: 8,
+          paddingBottom: 8,
+          borderRadius: 34,
+          borderTopWidth: 0,
+          backgroundColor: colors.surface,
+          boxShadow: '0px 10px 30px rgba(13, 45, 92, 0.22)',
+        },
       }}
-      />
-      <Tab.Screen
-        name="Bottle"
-        component={BottleScreen}
-        options={{
-          title: 'Bottle',
-        tabBarIcon: ({ focused }) => (
-        <TabIcon name="water" label="Bottle" focused={focused} />
-      ),
-        }}
-      />
-      <Tab.Screen
-        name="You"
-        component={MoreScreen}
-        options={{
-          title: 'Settings',
-        tabBarIcon: ({ focused }) => (
-          <TabIcon name="options" label="Settings" focused={focused} />
-        ),  
-        }}
-      />
+    >
+      {TABS.map(tab => (
+        <Tab.Screen
+          key={tab.name}
+          name={tab.name}
+          component={tab.component}
+          options={{
+            tabBarLabel: tab.label,
+            tabBarIcon: ({ focused, color }) => (
+              <View style={[styles.icon, focused && styles.iconActive]}>
+                <Ionicons
+                  name={focused ? tab.icon : tab.icon + '-outline'}
+                  size={21}
+                  color={color}
+                />
+              </View>
+            ),
+          }}
+        />
+      ))}
     </Tab.Navigator>
   );
 }
 
 export function AppNavigator() {
-  const { isAuthenticated, isLoading } = useAuth();
-
-  if (isLoading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={colors.primary} />
-      </View>
-    );
-  }
+  const { isAuthenticated, ready } = useAuth();
+  if (!ready) return null;
 
   return (
-    <Stack.Navigator
-      screenOptions={{
-        headerStyle: { backgroundColor: '#FFFFFF' },
-        headerTitleStyle: { fontWeight: '800', fontSize: 17, color: '#1E293B' },
-        headerTintColor: colors.primary,
-        headerShadowVisible: false,
-      }}>
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
       {!isAuthenticated ? (
-        <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="Login" component={LoginScreen} />
       ) : (
         <>
-          <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
-          <Stack.Screen name="UserProfile" component={UserProfileScreen} options={{ headerShown: false }} />
-          <Stack.Screen name="ProfileDetails" component={ProfileScreen} options={{ title: 'Profile Details' }} />
-          <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} options={{ title: 'Change Password' }} />
-          <Stack.Screen name="EditProfile" component={EditProfileScreen} options={{ title: 'Edit Profile' }} />
-          <Stack.Screen name="MarksScreen" component={MarksScreen} options={{ title: 'Mark Screen' }} />
-          <Stack.Screen name="ContentScreen" component={ContentScreen} options={{ title: 'Content Screen' }} />
-          <Stack.Screen name="ContactScreen" component={ContactScreen} options={{title: 'Contact Screen'}}/>
-          <Stack.Screen name="MoreScreen" component={MoreScreen} options={{title: 'More Screen'}}/>
-          <Stack.Screen name="AcademicScreen" component={AcademicScreen} options={{title: 'Report Download'}}/>
-
+          <Stack.Screen name="Main" component={MainTabs} />
+          <Stack.Screen name="UserProfile" component={UserProfileScreen} />
         </>
       )}
     </Stack.Navigator>
@@ -151,32 +107,12 @@ export function AppNavigator() {
 }
 
 const styles = StyleSheet.create({
-  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#FFFFFF' },
-  tabBar: {
-    backgroundColor: '#FFFFFF',
-    height: Platform.OS === 'ios' ? 90 : 72,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    paddingBottom: Platform.OS === 'ios' ? 30 : 12,
-    paddingTop: 8,
-    elevation: 10,
+  icon: {
+    width: 48,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  tabItemContainer: { alignItems: 'center', justifyContent: 'center', width: 65 },
-  tabEmoji: { fontSize: 22, marginBottom: 4 },
-  tabLabelText: { fontSize: 9, fontWeight: '700', letterSpacing: 0.2, textAlign: 'center' },
-  activeIndicator: {
-    position: 'absolute',
-    top: -8,
-    width: 22,
-    height: 3,
-    backgroundColor: colors.primary,
-    borderRadius: 10,
-  },
-  header: { backgroundColor: '#FFFFFF' },
-  headerTitle: {
-    fontWeight: '900',
-    fontSize: 19,
-    color: '#0F172A',
-    letterSpacing: -0.5,
-  },
+  iconActive: { backgroundColor: colors.primarySoft },
 });

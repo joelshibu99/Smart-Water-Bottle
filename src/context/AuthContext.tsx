@@ -1,152 +1,104 @@
-/**
- * Auth context - manages login state and student identity
- * Persists token and user; provides login/logout
- */
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import axios from 'axios';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  refreshSession,
+  signIn,
+  signUp,
+  validSession,
+  type Session,
+} from '../api/hydrasense';
 
-import React, {createContext, useCallback, useContext, useEffect, useState} from 'react';
-import {clearAuth, getStoredUser, getToken, setStoredUser, setToken} from '../api/tokenStorage';
-import {login as loginApi} from '../api/authApi';
-import type {AuthUser, StudentLoginDetails} from '../types';
+const KEY = '@hydrasense_session';
 
-interface AuthState {
-  user: AuthUser | null;
+interface AuthContextValue {
+  user: Session['user'] | null;
   token: string | null;
-  isLoading: boolean;
   isAuthenticated: boolean;
-  studentDetails: StudentLoginDetails | null;
-  loginPassword: string | null;
-}
-
-interface AuthContextValue extends AuthState {
+  ready: boolean;
   login: (email: string, password: string) => Promise<void>;
-  startDemo: () => void;
-  logout: () => Promise<void>;
-  updateUserLocally: (
-    updatedDetails: Partial<StudentLoginDetails>
-  ) => void;
+  register: (name: string, email: string, password: string) => Promise<void>;
+  renew: () => Promise<string | null>;
+  logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-export function AuthProvider({children}: {children: React.ReactNode}) {
-  const [state, setState] = useState<AuthState>({
-    user: null,
-    token: null,
-    isLoading: true,
-    isAuthenticated: false,
-    studentDetails: null,
-    loginPassword: null,
-  });
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [ready, setReady] = useState(false);
+  const current = useRef<Session | null>(null);
+  const renewing = useRef<Promise<string | null> | null>(null);
 
-  const loadStoredAuth = useCallback(async () => {
-    try {
-      const [token, user] = await Promise.all([getToken(), getStoredUser()]);
-      setState(prev => ({
-        ...prev,
-        token,
-        user: user as AuthUser | null,
-        isLoading: false,
-        isAuthenticated: !!(token && user),
-        studentDetails:
-          user?.login_user_details as unknown as StudentLoginDetails | null,
-      }));
-    } catch {
-      setState(prev => ({...prev, isLoading: false}));
-    }
+  const save = useCallback((next: Session | null) => {
+    current.current = next;
+    setSession(next);
+    const write = next
+      ? AsyncStorage.setItem(KEY, JSON.stringify(next))
+      : AsyncStorage.removeItem(KEY);
+    write?.catch(() => {});
   }, []);
+  const logout = useCallback(() => save(null), [save]);
 
   useEffect(() => {
-    loadStoredAuth();
-  }, [loadStoredAuth]);
+    (async () => {
+      try {
+        const stored = JSON.parse((await AsyncStorage.getItem(KEY)) ?? 'null');
+        if (validSession(stored)) save(stored);
+      } catch {
+        // Unreadable storage: fall back to the sign-in screen.
+      }
+      setReady(true);
+    })();
+  }, [save]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const {token, user} = await loginApi({email, password});
-    await Promise.all([
-      setToken(token),
-      setStoredUser({
-        id: user.id,
-        college_id: user.college_id,
-        name: user.name,
-        email: user.email,
-        academic_year_id: user.academic_year_id,
-        login_user_details: user.login_user_details,
-      }),
-    ]);
-    setState({
-      token,
-      user,
-      isLoading: false,
-      isAuthenticated: true,
-      studentDetails: user.login_user_details as unknown as StudentLoginDetails | null,
-      loginPassword: password,
+  // Refresh tokens are single use, so concurrent callers share one request.
+  // Resolves null when the session is over; throws when the server is unreachable.
+  const renew = useCallback(() => {
+    renewing.current ??= (async () => {
+      const used = current.current;
+      if (!used) return null;
+      try {
+        const next = await refreshSession(used.refreshToken);
+        if (current.current !== used) return null;
+        save(next);
+        return next.access_token;
+      } catch (error) {
+        if (axios.isAxiosError(error) && error.response?.status === 401) {
+          save(null);
+          return null;
+        }
+        throw error;
+      }
+    })().finally(() => {
+      renewing.current = null;
     });
-  }, []);
-
-  const startDemo = useCallback(() => {
-    setState(prev => ({
-      ...prev,
-      user: null,
-      token: null,
-      isLoading: false,
-      isAuthenticated: true,
-      studentDetails: null,
-      loginPassword: null,
-    }));
-  }, []);
-  const updateUserLocally = useCallback(
-    (updatedDetails: Partial<StudentLoginDetails>) => {
-      setState(prev => {
-        if (!prev.user) return prev;
-  
-        const updatedUser: AuthUser = {
-          ...prev.user,
-          name: `${updatedDetails.first_name ?? prev.user.login_user_details?.first_name ?? ''} ${
-            updatedDetails.last_name ?? prev.user.login_user_details?.last_name ?? ''
-          }`.trim(),
-          login_user_details: {
-            ...prev.user.login_user_details,
-            ...updatedDetails,
-          },
-        };
-  
-        setStoredUser(updatedUser);
-  
-        return {
-          ...prev,
-          user: updatedUser,
-          studentDetails:
-            updatedUser.login_user_details as StudentLoginDetails,
-        };
-      });
-    },
-    [],
-  );
-
-  const logout = useCallback(async () => {
-    await clearAuth();
-    setState({
-      token: null,
-      user: null,
-      isLoading: false,
-      isAuthenticated: false,
-      studentDetails: null,
-      loginPassword: null,
-    });
-  }, []);
+    return renewing.current;
+  }, [save]);
 
   const value: AuthContextValue = {
-    ...state,
-    login,
-    startDemo,
+    user: session?.user ?? null,
+    token: session?.access_token ?? null,
+    isAuthenticated: session !== null,
+    ready,
+    login: async (email, password) => save(await signIn(email, password)),
+    register: async (name, email, password) =>
+      save(await signUp(name, email, password)),
+    renew,
     logout,
-    updateUserLocally, 
   };
-
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
-  return ctx;
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('Missing AuthProvider');
+  return context;
 }

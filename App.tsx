@@ -1,7 +1,7 @@
 /**
  * HydraSense Smart Bottle companion app
  * React Native (bare) - no Expo
- * See docs/STUDENT_MOBILE_REQUIREMENTS.md for API spec
+ * See docs/HYDRASENSE_API.md for API spec
  */
 
 import React from 'react';
@@ -16,7 +16,7 @@ import {colors} from './src/theme/colors';
 export default function App() {
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle="light-content" backgroundColor={colors.primary} />
+      <StatusBar barStyle="light-content" backgroundColor={colors.navy} />
       <AuthProvider>
         <HydrationProvider>
           <NavigationContainer>
