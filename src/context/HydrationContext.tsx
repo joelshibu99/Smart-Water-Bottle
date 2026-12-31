@@ -181,6 +181,20 @@ function SessionData({
     };
   }, [sync]);
 
+  // The bottle picks up a command on its next heartbeat, so read every few
+  // seconds just after a command and while UV-C is on.
+  const [watchUntil, setWatchUntil] = useState(0);
+  // Offline bottles keep their last reported state, so do not poll on that.
+  const uvActive = snapshot?.bottle?.online && snapshot.bottle.uvActive;
+  useEffect(() => {
+    if (!uvActive && !watchUntil) return;
+    const timer = setInterval(() => {
+      if (!uvActive && Date.now() > watchUntil) setWatchUntil(0);
+      else if (AppState.currentState === 'active') sync();
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [uvActive, watchUntil, sync]);
+
   if (!snapshot) {
     return (
       <View style={styles.center}>
@@ -242,8 +256,15 @@ function SessionData({
       if (saved) sync();
       return saved;
     },
-    command: action =>
-      sync({ method: 'post', url: '/bottle/commands', data: { action } }),
+    command: async action => {
+      const sent = await sync({
+        method: 'post',
+        url: '/bottle/commands',
+        data: { action },
+      });
+      if (sent) setWatchUntil(Date.now() + 15000);
+      return sent;
+    },
   };
   return (
     <HydrationContext.Provider value={value}>
