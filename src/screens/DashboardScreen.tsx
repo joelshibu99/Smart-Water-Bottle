@@ -1,5 +1,12 @@
-import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useState } from 'react';
+import {
+  Keyboard,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { ForecastCard } from '../components/ForecastCard';
@@ -44,6 +51,12 @@ export function DashboardScreen() {
     month: 'long',
   });
   const left = Math.max(0, targetMl - intakeMl);
+  const [custom, setCustom] = useState('');
+  const customValid = Number(custom) >= 1 && Number(custom) <= 2000;
+  const addCustom = async () => {
+    Keyboard.dismiss();
+    if (await addIntake(Number(custom))) setCustom('');
+  };
 
   return (
     <Screen
@@ -77,6 +90,24 @@ export function DashboardScreen() {
             <Text style={styles.quickLabel}>{item.label}</Text>
           </TouchableOpacity>
         ))}
+      </View>
+
+      <View style={styles.customRow}>
+        <TextInput
+          accessibilityLabel="Custom amount in millilitres"
+          placeholder="Other amount (ml)"
+          placeholderTextColor={colors.textMuted}
+          keyboardType="number-pad"
+          maxLength={4}
+          value={custom}
+          onChangeText={value => setCustom(value.replace(/\D/g, ''))}
+          style={styles.customInput}
+        />
+        <Button
+          title="Add"
+          disabled={busy || stale || !customValid}
+          onPress={addCustom}
+        />
       </View>
 
       {intakeMl > 0 && (
@@ -173,6 +204,17 @@ export function DashboardScreen() {
 const styles = StyleSheet.create({
   quickRow: { flexDirection: 'row', gap: 12 },
   undo: { marginTop: 6 },
+  customRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  customInput: {
+    flex: 1,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 22,
+    fontSize: 15,
+    color: colors.textPrimary,
+    backgroundColor: colors.surface,
+    boxShadow: shadow,
+  },
   quick: {
     flex: 1,
     alignItems: 'center',
