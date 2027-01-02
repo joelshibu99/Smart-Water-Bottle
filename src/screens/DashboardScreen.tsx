@@ -15,7 +15,7 @@ import { WaterOrb } from '../components/WaterOrb';
 import { WeekChart } from '../components/WeekChart';
 import { useAuth } from '../context/AuthContext';
 import { useHydration } from '../context/HydrationContext';
-import { colors, gradients, shadow } from '../theme/colors';
+import { colors, gradients } from '../theme/colors';
 
 const QUICK = [
   { ml: 100, label: 'Sip', icon: 'water-outline' },
@@ -73,52 +73,58 @@ export function DashboardScreen() {
         />
       }
     >
-      <View style={styles.quickRow}>
-        {QUICK.map(item => (
-          <TouchableOpacity
-            key={item.ml}
-            accessibilityRole="button"
-            accessibilityLabel={'Add ' + item.ml + ' millilitres'}
+      <Card>
+        <Text style={text.heading}>Add water</Text>
+
+        <View style={styles.quickRow}>
+          {QUICK.map(item => (
+            <TouchableOpacity
+              key={item.ml}
+              accessibilityRole="button"
+              accessibilityLabel={'Add ' + item.ml + ' millilitres'}
+              disabled={busy || stale}
+              onPress={() => addIntake(item.ml)}
+              style={[styles.quick, (busy || stale) && styles.disabled]}
+            >
+              <Ionicons name={item.icon} size={24} color={colors.primary} />
+              <Text style={styles.quickMl}>+{item.ml} ml</Text>
+              <Text style={styles.quickLabel}>{item.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <View style={styles.customRow}>
+          <TextInput
+            accessibilityLabel="Custom amount in millilitres"
+            placeholder="Other amount (ml)"
+            placeholderTextColor={colors.textMuted}
+            keyboardType="number-pad"
+            returnKeyType="done"
+            maxLength={4}
+            value={custom}
+            onChangeText={value => setCustom(value.replace(/\D/g, ''))}
+            onSubmitEditing={() => customValid && !busy && !stale && addCustom()}
+            style={styles.customInput}
+          />
+          <Button
+            title="Add"
+            variant={customValid ? 'primary' : 'soft'}
+            disabled={busy || stale || !customValid}
+            onPress={addCustom}
+            style={styles.addButton}
+          />
+        </View>
+
+        {intakeMl > 0 && (
+          <Button
+            title="Undo last drink"
+            variant="text"
             disabled={busy || stale}
-            onPress={() => addIntake(item.ml)}
-            style={[styles.quick, (busy || stale) && styles.disabled]}
-          >
-            <View style={styles.quickIcon}>
-              <Ionicons name={item.icon} size={24} color={colors.white} />
-            </View>
-            <Text style={styles.quickMl}>+{item.ml} ml</Text>
-            <Text style={styles.quickLabel}>{item.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <View style={styles.customRow}>
-        <TextInput
-          accessibilityLabel="Custom amount in millilitres"
-          placeholder="Other amount (ml)"
-          placeholderTextColor={colors.textMuted}
-          keyboardType="number-pad"
-          maxLength={4}
-          value={custom}
-          onChangeText={value => setCustom(value.replace(/\D/g, ''))}
-          style={styles.customInput}
-        />
-        <Button
-          title="Add"
-          disabled={busy || stale || !customValid}
-          onPress={addCustom}
-        />
-      </View>
-
-      {intakeMl > 0 && (
-        <Button
-          title="Undo last drink"
-          variant="text"
-          disabled={busy || stale}
-          onPress={undoIntake}
-          style={styles.undo}
-        />
-      )}
+            onPress={undoIntake}
+            style={styles.undo}
+          />
+        )}
+      </Card>
 
       {profile && (
         <ForecastCard
@@ -202,40 +208,35 @@ export function DashboardScreen() {
 }
 
 const styles = StyleSheet.create({
-  quickRow: { flexDirection: 'row', gap: 12 },
-  undo: { marginTop: 6 },
-  customRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  customInput: {
-    flex: 1,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 22,
-    fontSize: 15,
-    color: colors.textPrimary,
-    backgroundColor: colors.surface,
-    boxShadow: shadow,
-  },
+  quickRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
   quick: {
     flex: 1,
     alignItems: 'center',
     paddingVertical: 14,
-    borderRadius: 22,
-    backgroundColor: colors.surface,
-    boxShadow: shadow,
+    borderRadius: 16,
+    backgroundColor: colors.primarySoft,
   },
   disabled: { opacity: 0.45 },
-  quickIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primary,
-    experimental_backgroundImage: gradients.accent,
-    marginBottom: 8,
+  quickMl: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.textPrimary,
+    marginTop: 8,
   },
-  quickMl: { fontSize: 15, fontWeight: '800', color: colors.textPrimary },
-  quickLabel: { fontSize: 12, color: colors.textMuted },
+  quickLabel: { fontSize: 12, color: colors.textSecondary },
+  customRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  customInput: {
+    flex: 1,
+    height: 48,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 16,
+    fontSize: 16,
+    color: colors.textPrimary,
+  },
+  addButton: { minWidth: 84 },
+  undo: { marginTop: 6 },
   stats: { flexDirection: 'row', gap: 12 },
   weather: {
     backgroundColor: colors.primary,

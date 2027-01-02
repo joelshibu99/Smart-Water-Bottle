@@ -169,7 +169,7 @@ function SessionData({
     sync();
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') sync();
-    }, 60000);
+    }, 10000);
     const listener = AppState.addEventListener('change', state => {
       if (state === 'active') sync();
     });

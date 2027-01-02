@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { Button, Card, Field, Progress, Screen, text } from '../components/ui';
@@ -59,6 +59,25 @@ export function BottleScreen() {
   const battery = bottle?.batteryPct ?? paired?.batteryPercent ?? null;
   const firmware = bottle?.firmware ?? paired?.firmwareVersion ?? null;
   const cleaning = bottle?.uvActive ?? false;
+  // Start was sent and the bottle has not reported UV-C on yet.
+  const [starting, setStarting] = useState(false);
+  const running = cleaning || starting;
+  useEffect(() => {
+    if (!starting) return;
+    if (cleaning) {
+      setStarting(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setStarting(false);
+      Alert.alert('Cleaning did not start', 'Check the bottle and try again.');
+    }, 15000);
+    return () => clearTimeout(timer);
+  }, [starting, cleaning]);
+  const stop = () => {
+    setStarting(false);
+    command('uv_stop');
+  };
 
   // Buttons stay tappable so they can say why they cannot run yet.
   const ready = () => {
@@ -73,8 +92,8 @@ export function BottleScreen() {
     return false;
   };
   const toggleUv = () => {
-    if (cleaning) {
-      command('uv_stop');
+    if (running) {
+      stop();
       return;
     }
     if (!ready()) return;
@@ -83,7 +102,10 @@ export function BottleScreen() {
       'UV-C light can harm eyes and skin. Start only with the bottle closed.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Start cleaning', onPress: () => command('uv_start') },
+        {
+          text: 'Start cleaning',
+          onPress: () => command('uv_start').then(setStarting),
+        },
       ],
     );
   };
@@ -145,9 +167,9 @@ export function BottleScreen() {
       <View style={styles.actions}>
         <Action
           icon="sunny-outline"
-          title={cleaning ? 'Stop cleaning' : 'UV-C clean'}
-          detail={cleaning ? 'In progress' : 'Tap to start'}
-          active={cleaning}
+          title={running ? 'Stop cleaning' : 'UV-C clean'}
+          detail={cleaning ? 'Working' : starting ? 'Starting…' : 'Tap to start'}
+          active={running}
           // Stop must stay available even if the last report is stale.
           disabled={busy}
           onPress={toggleUv}
@@ -160,6 +182,18 @@ export function BottleScreen() {
           onPress={find}
         />
       </View>
+
+      {running ? (
+        <Card>
+          <Text style={text.heading} accessibilityLiveRegion="polite">
+            {cleaning ? 'UV-C is working' : 'Starting UV-C…'}
+          </Text>
+          <Text style={[text.body, styles.gap]}>
+            Keep the bottle closed while it cleans.
+          </Text>
+          <Button title="Stop cleaning" loading={busy} onPress={stop} />
+        </Card>
+      ) : null}
 
       {linked ? (
         <Card>
